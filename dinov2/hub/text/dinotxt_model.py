@@ -82,18 +82,22 @@ class DinoTxt(nn.Module):
         normalize: bool = False,
     ) -> Tensor:
         """
-        Encode an image into a vector descriptor containing both global and local features.
-
-        Args:
-            image (Tensor): Tensor of shape `(batch_size, rgb, height, width)`, normalized using ImageNet mean and std.
-            normalize (bool, optional): Whether to normalize the output vectors. Default is False.
-                Image features should always be normalized before comparing them with text features:
-        Returns:
-            Tensor: Tensor of shape `(batch_size, embed_dim)` containing the image features.
-                The first half of the vector corresponds to the global features (class token),
-                and the second half corresponds to the pooled patch features.
+        Encode an image into a single vector by:
+        - mean pooling over patch tokens
+        - mean pooling over extra tokens
+        - averaging the two pooled vectors
         """
-        features = self.visual_model(image)
+        _, patch_tokens, extra_tokens = self.visual_model(image)
+
+        # Mean-pool patch tokens: (B, Np, D) -> (B, D)
+        pooled_patches = patch_tokens.mean(dim=1) if patch_tokens.ndim == 3 else patch_tokens
+
+        features = pooled_patches
+        # Mean-pool extra tokens if present, then average with patch-pooled vector
+        if extra_tokens is not None and extra_tokens.ndim == 3 and extra_tokens.shape[1] > 0:
+            pooled_extra = extra_tokens.mean(dim=1)
+            features = 0.5 * (pooled_patches + pooled_extra)
+
         return F.normalize(features, dim=-1) if normalize else features
 
     def encode_text(self, text: Tensor, normalize: bool = False) -> Tensor:
